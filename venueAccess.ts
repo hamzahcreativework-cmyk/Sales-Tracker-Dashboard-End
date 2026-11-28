@@ -1,10 +1,10 @@
 // Venue-level access helpers.
 // `assigned_venue` is stored as a comma-separated string (e.g. "Venue A, Venue B").
-// An empty/null value means "all venues" (full access).
-
-// Roles whose view AND edit rights are scoped to their assigned venues.
-// 'User' is additionally read-only (handled by each modal's isReadOnly).
-const VENUE_SCOPED_ROLES = ['User', 'Manager'];
+// An empty/null value means "no venue restriction".
+//
+// IMPORTANT: assigned_venue ONLY restricts EDIT/CREATE rights. VIEWING is never
+// restricted — every user can see (read) all venues. A Manager with an assigned
+// venue can only EDIT within that venue, but still sees every venue's data.
 
 export const parseAssignedVenues = (assignedVenue: string | null | undefined): string[] => {
     if (!assignedVenue) return [];
@@ -17,41 +17,38 @@ export const parseAssignedVenues = (assignedVenue: string | null | undefined): s
 export const serializeAssignedVenues = (venues: string[]): string =>
     venues.map(v => v.trim()).filter(v => v.length > 0).join(', ');
 
-// True when the user's access should be limited to a subset of venues.
+// Viewing is never venue-restricted anymore — kept for call-site compatibility.
 export const isVenueRestricted = (
-    userRole: string,
-    assignedVenue: string | null | undefined
-): boolean => VENUE_SCOPED_ROLES.includes(userRole) && parseAssignedVenues(assignedVenue).length > 0;
+    _userRole: string,
+    _assignedVenue: string | null | undefined
+): boolean => false;
 
-// True when the user may view/open the given venue.
+// Viewing/opening any venue is always allowed.
 export const canAccessVenue = (
-    userRole: string,
-    assignedVenue: string | null | undefined,
-    venueName: string
-): boolean => {
-    if (!isVenueRestricted(userRole, assignedVenue)) return true;
-    return parseAssignedVenues(assignedVenue).includes(venueName);
-};
+    _userRole: string,
+    _assignedVenue: string | null | undefined,
+    _venueName: string
+): boolean => true;
 
 // True when the user may edit/create within the given venue.
-// Managers get edit rights inside their assigned venues; 'User' never edits.
+// Admin/IT: all venues. Manager: only assigned venues (all venues if unassigned).
+// Everyone else (User/Viewer/Direktor): never edits.
 export const canEditVenue = (
     userRole: string,
     assignedVenue: string | null | undefined,
     venueName: string
 ): boolean => {
     if (userRole === 'Admin' || userRole === 'IT') return true;
-    if (userRole === 'Manager') return canAccessVenue(userRole, assignedVenue, venueName);
+    if (userRole === 'Manager') {
+        const assigned = parseAssignedVenues(assignedVenue);
+        return assigned.length === 0 || assigned.includes(venueName);
+    }
     return false;
 };
 
-// Filter a list of venue objects (with a `name` field) to those the user may access.
+// Viewing is unrestricted, so every venue is returned regardless of assignment.
 export const filterAccessibleVenues = <T extends { name: string }>(
-    userRole: string,
-    assignedVenue: string | null | undefined,
+    _userRole: string,
+    _assignedVenue: string | null | undefined,
     venues: T[]
-): T[] => {
-    if (!isVenueRestricted(userRole, assignedVenue)) return venues;
-    const allowed = new Set(parseAssignedVenues(assignedVenue));
-    return venues.filter(v => allowed.has(v.name));
-};
+): T[] => venues;
