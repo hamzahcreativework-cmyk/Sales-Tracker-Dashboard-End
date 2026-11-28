@@ -5,6 +5,7 @@ import { supabase } from './supabaseClient';
 import { useVenues } from './VenueContext';
 import { dateUtils } from './dateUtils';
 import { getBrandLabel } from './constants';
+import { canEditVenue } from './venueAccess';
 
 interface EventDetailModalProps {
     event: CalendarEventEntry;
@@ -12,9 +13,10 @@ interface EventDetailModalProps {
     onUpdate: (updatedEvent: CalendarEventEntry) => void;
     onDelete: (eventId: number) => void;
     userRole: UserRole;
+    assignedVenue?: string | null;
 }
 
-const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onUpdate, onDelete, userRole }) => {
+const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onUpdate, onDelete, userRole, assignedVenue }) => {
     const { venues: VENUES } = useVenues();
     const [formData, setFormData] = useState<Omit<DealingEntry, 'id' | 'totalPax'> & { totalPax: number | ''; waktuAcara?: string } >({
         namaClient: event.eventName,
@@ -34,7 +36,9 @@ const EventDetailModal: React.FC<EventDetailModalProps> = ({ event, onClose, onU
     });
     const [marketingOptions, setMarketingOptions] = useState<MarketingPerson[]>([]);
     const [isSaving, setIsSaving] = useState(false);
-    const isReadOnly = userRole === 'Direktor' || userRole === 'User' || userRole === 'Viewer';
+    const recordVenue = formData.namaVenue;
+    const canEdit = canEditVenue(userRole, assignedVenue ?? null, recordVenue);
+    const isReadOnly = userRole === 'Direktor' || userRole === 'User' || userRole === 'Viewer' || !canEdit;
 
     const formattedDate = (() => {
         const dateStr = formData.tanggalAcara || event.eventDate;

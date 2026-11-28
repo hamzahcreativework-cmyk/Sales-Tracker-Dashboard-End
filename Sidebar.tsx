@@ -6,6 +6,7 @@ import { ActiveView } from './App';
 import { UserRole } from './types';
 import { useVenues } from './VenueContext';
 import { VENUE_GROUPS } from './constants';
+import { parseAssignedVenues, isVenueRestricted, filterAccessibleVenues } from './venueAccess';
 
 interface SidebarProps {
     isOpen: boolean;
@@ -50,11 +51,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, activeView, setAct
     }, [isCalendarActive]);
 
     const displayedVenues = useMemo(() => {
-        if (userRole === 'User' && assignedVenue) {
-            return venues.filter(v => v.name === assignedVenue);
-        }
-        return venues;
+        return filterAccessibleVenues(userRole, assignedVenue, venues);
     }, [userRole, assignedVenue, venues]);
+
+    const restrictedVenueNames = useMemo(() => parseAssignedVenues(assignedVenue), [assignedVenue]);
 
     const groupedVenueNames = useMemo(() => new Set(Object.values(VENUE_GROUPS).flatMap(g => g.venues)), []);
     const ungroupedVenues = useMemo(() => displayedVenues.filter(v => !groupedVenueNames.has(v.name)), [displayedVenues, groupedVenueNames]);
@@ -132,7 +132,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, activeView, setAct
 
                     {/* Calendar Event Venue with submenu */}
                     <div className="mx-2 my-0.5">
-                        <a href="#" onClick={(e) => { e.preventDefault(); setIsCalendarOpen(!isCalendarOpen); if (!isCalendarActive) setActiveView({ type: 'CalendarEvent', venueName: assignedVenue || undefined }) }}
+                        <a href="#" onClick={(e) => { e.preventDefault(); setIsCalendarOpen(!isCalendarOpen); if (!isCalendarActive) setActiveView({ type: 'CalendarEvent', venueName: restrictedVenueNames.length === 1 ? restrictedVenueNames[0] : undefined }) }}
                             className={`flex items-center h-10 text-sm transition-all duration-200 relative rounded-lg group ${isCalendarActive ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-interactive)] hover:text-[var(--color-text-primary)]'}`}>
                             <span className="transition-all duration-300 mx-3"><CalendarIcon className="w-5 h-5" /></span>
                             <h3 className="font-medium">Calendar Event Venue</h3>
@@ -140,13 +140,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, activeView, setAct
                         </a>
                         {isCalendarOpen && (
                             <div className="pl-5 mt-0.5 border-l-2 border-[var(--color-border)] ml-5 py-1">
-                                {!assignedVenue && (
+                                {!isVenueRestricted(userRole, assignedVenue) && (
                                     <a href="#" onClick={(e) => { e.preventDefault(); setActiveView({ type: 'CalendarEvent' }) }}
                                         className={`flex items-center h-8 text-xs transition-colors duration-200 rounded-md group my-0.5 px-3 ${isCalendarActive && !activeView.venueName ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-interactive)] hover:text-[var(--color-text-primary)]'}`}>
                                         <span>Semua Venue</span>
                                     </a>
                                 )}
-                                {!assignedVenue && Object.entries(VENUE_GROUPS).map(([key, group]) => (
+                                {!isVenueRestricted(userRole, assignedVenue) && Object.entries(VENUE_GROUPS).map(([key, group]) => (
                                     <a href="#" key={key} onClick={(e) => { e.preventDefault(); setActiveView({ type: 'CalendarEvent', venueName: key }) }}
                                         className={`flex items-center h-8 text-xs transition-colors duration-200 rounded-md group my-0.5 px-3 ${isCalendarActive && activeView.venueName === key ? 'bg-indigo-50 text-indigo-600 font-semibold' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-interactive)] hover:text-[var(--color-text-primary)]'}`}>
                                         <span>{group.label}</span>

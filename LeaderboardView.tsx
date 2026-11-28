@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient';
 import { DealingEntry, UserRole, BookingStatus } from './types';
 import { dateUtils } from './dateUtils';
 import { useVenues } from './VenueContext';
+import { parseAssignedVenues, isVenueRestricted, filterAccessibleVenues } from './venueAccess';
 
 interface LeaderboardViewProps {
     userRole: UserRole;
@@ -449,8 +450,8 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ userRole, assignedVen
                         .select('namaMarketing, namaVenue, tanggalAcara, jenisBooking, jenisAcara, totalPax')
                         .range(from, from + PAGE_SIZE - 1);
 
-                    if (userRole === 'User' && assignedVenue) {
-                        query = query.eq('namaVenue', assignedVenue);
+                    if (isVenueRestricted(userRole, assignedVenue)) {
+                        query = query.in('namaVenue', parseAssignedVenues(assignedVenue));
                     }
 
                     const { data, error: fetchError } = await query;
@@ -676,9 +677,8 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ userRole, assignedVen
                     </label>
                     <select
                         id="lb-venue"
-                        value={userRole === 'User' && assignedVenue ? assignedVenue : selectedVenue}
+                        value={selectedVenue}
                         onChange={(e) => setSelectedVenue(e.target.value)}
-                        disabled={userRole === 'User' && !!assignedVenue}
                         className="form-select py-2 px-3 rounded-lg text-sm font-medium"
                         style={{
                             backgroundColor: 'var(--color-background)',
@@ -686,8 +686,10 @@ const LeaderboardView: React.FC<LeaderboardViewProps> = ({ userRole, assignedVen
                             border: '1.5px solid var(--color-border)',
                         }}
                     >
-                        <option value="">Semua Venue</option>
-                        {venues.map((v) => (
+                        <option value="">
+                            {isVenueRestricted(userRole, assignedVenue) ? 'Semua Venue Saya' : 'Semua Venue'}
+                        </option>
+                        {filterAccessibleVenues(userRole, assignedVenue, venues).map((v) => (
                             <option key={v.name} value={v.name}>
                                 {v.name}
                             </option>

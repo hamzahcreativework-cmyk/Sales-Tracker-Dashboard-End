@@ -4,6 +4,7 @@ import { CloseIcon, TrashIcon, UserCircleIcon } from './Icons';
 import { supabase } from './supabaseClient';
 import { useVenues } from './VenueContext';
 import type { User } from '@supabase/supabase-js';
+import { canEditVenue } from './venueAccess';
 
 interface DealDetailModalProps {
     deal: DealingEntry;
@@ -11,6 +12,7 @@ interface DealDetailModalProps {
     onDealUpdate: (updatedDeal: Partial<DealingEntry> & { id: number }) => void;
     onDealDelete: (dealId: number) => void;
     userRole: UserRole;
+    assignedVenue?: string | null;
 }
 
 const PRIORITY_MAP: Record<DealingEntry['priority'], { label: string, color: string }> = {
@@ -25,7 +27,7 @@ const STATUS_MAP: Record<DealingEntry['completion_status'], { label: string, col
     'Completed': { label: 'Completed', color: 'bg-green-500/20 text-green-300' },
 };
 
-const DealDetailModal: React.FC<DealDetailModalProps> = ({ deal, onClose, onDealUpdate, onDealDelete, userRole }) => {
+const DealDetailModal: React.FC<DealDetailModalProps> = ({ deal, onClose, onDealUpdate, onDealDelete, userRole, assignedVenue }) => {
     const { venues: VENUES } = useVenues();
     const [formData, setFormData] = useState<DealingEntry>(deal);
     const [comments, setComments] = useState<DealComment[]>([]);
@@ -36,7 +38,9 @@ const DealDetailModal: React.FC<DealDetailModalProps> = ({ deal, onClose, onDeal
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [isPostingComment, setIsPostingComment] = useState(false);
-    const isReadOnly = userRole === 'Direktor' || userRole === 'User' || userRole === 'Viewer';
+    const recordVenue = formData.namaVenue;
+    const canEdit = canEditVenue(userRole, assignedVenue ?? null, recordVenue);
+    const isReadOnly = userRole === 'Direktor' || userRole === 'User' || userRole === 'Viewer' || !canEdit;
 
     const fetchMarketingOptions = useCallback(async (venueName: string) => {
         const { data, error } = await supabase.from('marketing_staff').select('name').eq('venueName', venueName);

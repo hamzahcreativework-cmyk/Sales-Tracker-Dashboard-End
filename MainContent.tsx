@@ -22,6 +22,7 @@ import LaporanBitrixView from './LaporanBitrixView';
 import EventCountingView from './EventCountingView';
 import LeaderboardView from './LeaderboardView';
 import SiteSettingsView from './SiteSettingsView';
+import { parseAssignedVenues, isVenueRestricted, canAccessVenue, filterAccessibleVenues } from './venueAccess';
 
 
 interface MainContentProps {
@@ -126,7 +127,15 @@ const MonthlyBookingStatus: React.FC<{ userRole: UserRole; assignedVenue: string
     const [selectedYear, setSelectedYear] = useState(currentYear);
     const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth()); // 0-11 for months, -1 for all
 
-    const isVenueRestricted = userRole === 'User' && !!assignedVenue;
+    const restricted = isVenueRestricted(userRole, assignedVenue);
+    const assignedVenuesList = useMemo(() => parseAssignedVenues(assignedVenue), [assignedVenue]);
+
+    // When restricted, default (and constrain) the selected venue to one of the assigned venues.
+    useEffect(() => {
+        if (restricted && !assignedVenuesList.includes(selectedVenue)) {
+            setSelectedVenue(assignedVenuesList[0] || '');
+        }
+    }, [restricted, assignedVenuesList, selectedVenue]);
 
     useEffect(() => {
         const fetchAvailableYears = async () => {
@@ -169,9 +178,8 @@ const MonthlyBookingStatus: React.FC<{ userRole: UserRole; assignedVenue: string
                 .gte('tanggalAcara', firstDayStr)
                 .lte('tanggalAcara', lastDayStr);
 
-            const venueToFilter = isVenueRestricted ? assignedVenue : selectedVenue;
-            if (venueToFilter) {
-                query = query.eq('namaVenue', venueToFilter);
+            if (selectedVenue) {
+                query = query.eq('namaVenue', selectedVenue);
             }
 
             const { data, error } = await query;
@@ -195,7 +203,7 @@ const MonthlyBookingStatus: React.FC<{ userRole: UserRole; assignedVenue: string
         if (availableYears.length > 0) {
             fetchBookingStats();
         }
-    }, [selectedVenue, selectedYear, selectedMonth, availableYears, userRole, assignedVenue, isVenueRestricted]);
+    }, [selectedVenue, selectedYear, selectedMonth, availableYears, userRole, assignedVenue]);
 
     const availableDays = stats.total - stats.booked;
 
@@ -236,14 +244,15 @@ const MonthlyBookingStatus: React.FC<{ userRole: UserRole; assignedVenue: string
                     </select>
                     <select
                         id="venue-filter-dashboard"
-                        value={isVenueRestricted ? assignedVenue : selectedVenue}
+                        value={selectedVenue}
                         onChange={(e) => setSelectedVenue(e.target.value)}
                         className="form-select text-sm py-2"
                         aria-label="Filter by Venue"
-                        disabled={isVenueRestricted}
                     >
-                        <option value="">Semua Venue</option>
-                        {venues.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
+                        {!restricted && <option value="">Semua Venue</option>}
+                        {(restricted ? assignedVenuesList : venues.map(v => v.name)).map(name => (
+                            <option key={name} value={name}>{name}</option>
+                        ))}
                     </select>
                 </div>
             </div>
@@ -321,8 +330,8 @@ const UpcomingEvents: React.FC<UpcomingEventsProps> = ({ setActiveView, userRole
                 .order('tanggalAcara', { ascending: false })
                 .limit(userRole === 'Direktor' ? 10 : 5);
 
-            if (userRole === 'User' && assignedVenue) {
-                query = query.eq('namaVenue', assignedVenue);
+            if (isVenueRestricted(userRole, assignedVenue)) {
+                query = query.in('namaVenue', parseAssignedVenues(assignedVenue));
             }
 
             const { data, error } = await query;
@@ -575,10 +584,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({ setActiveView, userRole, 
     const [isAddVenueModalOpen, setIsAddVenueModalOpen] = useState(false);
 
     const displayedVenues = useMemo(() => {
-        if (userRole === 'User' && assignedVenue) {
-            return venues.filter(v => v.name === assignedVenue);
-        }
-        return venues;
+        return filterAccessibleVenues(userRole, assignedVenue, venues);
     }, [userRole, assignedVenue, venues]);
 
     useEffect(() => {
@@ -608,8 +614,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({ setActiveView, userRole, 
             .order('tanggalAcara', { ascending: false })
             .limit(10);
 
-        if (userRole === 'User' && assignedVenue) {
-            query = query.eq('namaVenue', assignedVenue);
+        if (isVenueRestricted(userRole, assignedVenue)) {
+            query = query.in('namaVenue', parseAssignedVenues(assignedVenue));
         }
 
         const { data, error } = await query;
@@ -776,8 +782,8 @@ const DataDealingView: React.FC<{ userRole: UserRole; assignedVenue: string | nu
                 let hasMore = true;
                 while (hasMore) {
                     let query = supabase.from('deals').select('*').order('tanggalBooking', { ascending: false }).range(from, from + PAGE_SIZE - 1);
-                    if (userRole === 'User' && assignedVenue) {
-                        query = query.eq('namaVenue', assignedVenue);
+                    if (isVenueRestricted(userRole, assignedVenue)) {
+                        query = query.in('namaVenue', parseAssignedVenues(assignedVenue));
                     }
                     const { data, error } = await query;
                     if (error) {
@@ -1472,6 +1478,7 @@ const DataDealingView: React.FC<{ userRole: UserRole; assignedVenue: string | nu
                         setEditingDeal(null);
                     }}
                     userRole={userRole}
+                    assignedVenue={assignedVenue}
                 />
             )}
         </div>
@@ -1496,9 +1503,8 @@ const VenueDetailView: React.FC<VenueDetailViewProps> = ({ venueName, setLaporan
     const [isAddEmployeeModalOpen, setIsAddEmployeeModalOpen] = useState(false);
     const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<Set<number>>(new Set());
 
-    // Check if user is restricted to a specific venue
-    const isVenueRestricted = userRole === 'User' && !!assignedVenue;
-    if (isVenueRestricted && assignedVenue !== venueName) {
+    // Check if user is restricted to a subset of venues
+    if (isVenueRestricted(userRole, assignedVenue) && !canAccessVenue(userRole, assignedVenue, venueName)) {
         return (
             <div className="card p-6 text-center">
                 <h1 className="text-2xl font-bold text-red-500">Akses Ditolak</h1>

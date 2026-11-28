@@ -4,6 +4,7 @@ import { CloseIcon } from './Icons';
 import { useVenues } from './VenueContext';
 import { supabase } from './supabaseClient';
 import { dateUtils } from './dateUtils';
+import { canEditVenue, parseAssignedVenues } from './venueAccess';
 
 interface AddEventModalProps {
     isOpen: boolean;
@@ -12,12 +13,16 @@ interface AddEventModalProps {
     selectedDate?: string | null;
     venueName?: string;
     userRole?: UserRole;
+    assignedVenue?: string | null;
 }
 
-const AddEventModal: React.FC<AddEventModalProps> = ({ isOpen, onClose, onSave, selectedDate, venueName: preselectedVenue, userRole }) => {
+const AddEventModal: React.FC<AddEventModalProps> = ({ isOpen, onClose, onSave, selectedDate, venueName: preselectedVenue, userRole, assignedVenue }) => {
     const { venues: VENUES } = useVenues();
+    const selectableVenues = (userRole === 'Manager' && parseAssignedVenues(assignedVenue ?? null).length > 0)
+        ? VENUES.filter(v => canEditVenue(userRole, assignedVenue ?? null, v.name))
+        : VENUES;
     const [namaClient, setNamaClient] = useState('');
-    const [namaVenue, setNamaVenue] = useState(preselectedVenue || VENUES[0]?.name || '');
+    const [namaVenue, setNamaVenue] = useState(preselectedVenue || selectableVenues[0]?.name || '');
     const [namaMarketing, setNamaMarketing] = useState('');
     const [namaPax, setNamaPax] = useState('');
     const [totalPax, setTotalPax] = useState<number | ''>('');
@@ -161,6 +166,12 @@ const AddEventModal: React.FC<AddEventModalProps> = ({ isOpen, onClose, onSave, 
             return;
         }
 
+        // Managers (and any other non Admin/IT role) may only create events within venues they are allowed to edit
+        if (userRole && !canEditVenue(userRole, assignedVenue ?? null, namaVenue)) {
+            alert('Anda tidak memiliki akses untuk membuat acara di venue ini.');
+            return;
+        }
+
         // Prevent users with role 'User' from adding a second Booking for the same venue/date/time
         if (userRole === 'User') {
             try {
@@ -248,7 +259,7 @@ const AddEventModal: React.FC<AddEventModalProps> = ({ isOpen, onClose, onSave, 
     const handleClose = () => {
         setNamaClient('');
         setIdBitrix24('');
-        setNamaVenue(VENUES[0]?.name || '');
+        setNamaVenue(selectableVenues[0]?.name || '');
         setNamaMarketing('');
         setNamaPax('');
         setTotalPax('');
@@ -299,7 +310,7 @@ const AddEventModal: React.FC<AddEventModalProps> = ({ isOpen, onClose, onSave, 
                          <div>
                             <label htmlFor="namaVenue" className="block text-sm font-medium text-[var(--color-text-secondary)] mb-2">Nama Venue</label>
                             <select id="namaVenue" value={namaVenue} onChange={e => setNamaVenue(e.target.value)} className="w-full form-select px-4 py-2.5" required>
-                                {VENUES.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
+                                {selectableVenues.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
                             </select>
                         </div>
                         <div>

@@ -12,6 +12,7 @@ import { dateUtils } from './dateUtils';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { VENUE_GROUPS, resolveVenueFilter } from './constants';
+import { parseAssignedVenues, isVenueRestricted as checkVenueRestricted, canAccessVenue, canEditVenue, filterAccessibleVenues } from './venueAccess';
 
 interface CalendarEventViewProps {
     userRole: UserRole;
@@ -50,18 +51,24 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ userRole, venueNa
     const [selectedVenuePopup, setSelectedVenuePopup] = useState<string | null>(null);
     const fetchRequestIdRef = useRef(0);
     
-    const isVenueRestricted = userRole === 'User' && !!assignedVenue;
-    const effectiveVenueName = isVenueRestricted ? assignedVenue : venueName;
-
-    console.log('assignedVenue:', assignedVenue, 'venueName:', venueName, 'effectiveVenueName:', effectiveVenueName);
+    const assignedVenueList = parseAssignedVenues(assignedVenue);
+    const isVenueRestricted = checkVenueRestricted(userRole, assignedVenue);
+    // When restricted to a single venue, force that venue; otherwise respect the chosen venueName
+    // (but constrain it to the assigned set when restricted to multiple venues).
+    const effectiveVenueName = isVenueRestricted
+        ? (assignedVenueList.length === 1 ? assignedVenueList[0] : (venueName && assignedVenueList.includes(venueName) ? venueName : undefined))
+        : venueName;
 
     const groupedVenueNames = new Set(Object.values(VENUE_GROUPS).flatMap(g => g.venues));
-    const displayedVenues = assignedVenue ? VENUES.filter(v => v.name === assignedVenue) : VENUES;
+    const displayedVenues = isVenueRestricted ? filterAccessibleVenues(userRole, assignedVenue, VENUES) : VENUES;
     const ungroupedVenues = displayedVenues.filter(v => !groupedVenueNames.has(v.name));
-    const isVenueDropdownDisabled = !!assignedVenue;
-    const defaultVenueValue = assignedVenue || venueName || '';
+    // Lock the dropdown only when the user is pinned to exactly one venue.
+    const isVenueDropdownDisabled = isVenueRestricted && assignedVenueList.length === 1;
+    const defaultVenueValue = effectiveVenueName || '';
 
-    const resolvedVenues = effectiveVenueName ? resolveVenueFilter(effectiveVenueName) : null;
+    const resolvedVenues = effectiveVenueName
+        ? resolveVenueFilter(effectiveVenueName)
+        : (isVenueRestricted ? assignedVenueList : null);
     const isGroupFilter = resolvedVenues !== null;
     const effectiveSingleVenue = !isGroupFilter ? effectiveVenueName : null;
 
@@ -891,7 +898,7 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ userRole, venueNa
                         <select
                             value={defaultVenueValue}
                             onChange={(e) => {
-                                if (!assignedVenue) {
+                                if (!isVenueDropdownDisabled) {
                                     const newVenue = e.target.value;
                                     setActiveView({ type: 'CalendarEvent', venueName: newVenue || undefined });
                                 }
@@ -900,18 +907,18 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ userRole, venueNa
                             className="form-select py-2 pl-3 pr-9 text-sm w-full sm:w-auto"
                             aria-label="Filter berdasarkan venue"
                         >
-                            {!assignedVenue && <option value="">Semua Venue</option>}
-                            {!assignedVenue && Object.keys(VENUE_GROUPS).length > 0 && (
+                            {!isVenueRestricted && <option value="">Semua Venue</option>}
+                            {!isVenueRestricted && Object.keys(VENUE_GROUPS).length > 0 && (
                                 <optgroup label="Gabungan Brand">
                                     {Object.entries(VENUE_GROUPS).map(([key, group]) => (
                                         <option key={key} value={key}>{group.label}</option>
                                     ))}
                                 </optgroup>
                             )}
-                            {!assignedVenue && ungroupedVenues.length > 0 && <optgroup label="Venue Individual">
+                            {!isVenueRestricted && ungroupedVenues.length > 0 && <optgroup label="Venue Individual">
                                 {ungroupedVenues.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
                             </optgroup>}
-                            {assignedVenue && displayedVenues.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
+                            {isVenueRestricted && displayedVenues.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
                         </select>
                        
                     </div>
@@ -1235,6 +1242,7 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ userRole, venueNa
                 selectedDate={selectedDate}
                 venueName={effectiveVenueName || undefined}
                 userRole={userRole}
+                assignedVenue={assignedVenue}
             />
             {selectedEvent && (
                 <EventDetailModal
@@ -1243,6 +1251,7 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ userRole, venueNa
                     onUpdate={handleEventUpdate}
                     onDelete={handleEventDelete}
                     userRole={userRole}
+                    assignedVenue={assignedVenue}
                 />
             )}
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ManagedUser, UserRole } from './types';
 import { CloseIcon } from './Icons';
 import { useVenues } from './VenueContext';
+import { serializeAssignedVenues } from './venueAccess';
 
 interface AddUserModalProps {
     isOpen: boolean;
@@ -16,10 +17,18 @@ const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, onSave, is
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [role, setRole] = useState<UserRole>('User');
-    const [assignedVenue, setAssignedVenue] = useState('');
+    const [selectedVenues, setSelectedVenues] = useState<string[]>([]);
 
     if (!isOpen) return null;
-    
+
+    const toggleVenue = (venueName: string) => {
+        setSelectedVenues(prev =>
+            prev.includes(venueName)
+                ? prev.filter(v => v !== venueName)
+                : [...prev, venueName]
+        );
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (name.trim() === '' || email.trim() === '' || password.trim() === '') {
@@ -30,17 +39,17 @@ const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, onSave, is
             alert('Password minimal harus 6 karakter.');
             return;
         }
-        
-        onSave({ name, email, password, role, assigned_venue: assignedVenue });
+
+        onSave({ name, email, password, role, assigned_venue: serializeAssignedVenues(selectedVenues) });
     };
-    
+
     const handleClose = () => {
         if (isSaving) return;
         setName('');
         setEmail('');
         setPassword('');
         setRole('User');
-        setAssignedVenue('');
+        setSelectedVenues([]);
         onClose();
     }
 
@@ -111,19 +120,27 @@ const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, onSave, is
                             </select>
                         </div>
                         <div>
-                            <label htmlFor="assignedVenue" className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1">Tetapkan Venue</label>
-                            <select
-                                id="assignedVenue"
-                                value={assignedVenue}
-                                onChange={(e) => setAssignedVenue(e.target.value)}
-                                className="w-full px-3 py-2 form-select"
-                            >
-                                <option value="">Semua Venue (Akses Penuh)</option>
+                            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1">Tetapkan Venue</label>
+                            <div className="max-h-48 overflow-y-auto border border-[var(--color-border)] rounded-xl p-2 space-y-1">
                                 {VENUES.map(venue => (
-                                    <option key={venue.name} value={venue.name}>{venue.name}</option>
+                                    <label key={venue.name} className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-gray-500/10 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedVenues.includes(venue.name)}
+                                            onChange={() => toggleVenue(venue.name)}
+                                            className="form-checkbox"
+                                        />
+                                        <span className="text-sm text-[var(--color-text-primary)]">{venue.name}</span>
+                                    </label>
                                 ))}
-                            </select>
-                            <p className="text-xs text-gray-500 mt-1">Venue restriction hanya berlaku untuk role 'User' (read-only access).</p>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-1">
+                                {selectedVenues.length === 0
+                                    ? 'Tidak ada venue dipilih = Semua Venue (Akses Penuh).'
+                                    : `Dibatasi ke ${selectedVenues.length} venue terpilih.`}
+                                {' '}Kosongkan pilihan untuk akses semua venue, atau pilih satu/lebih untuk membatasi akses.
+                            </p>
+                            <p className="text-xs text-gray-500 mt-1">Venue restriction berlaku untuk role 'User' (read-only) dan 'Manager' (bisa edit di venue tsb).</p>
                         </div>
                     </div>
                     

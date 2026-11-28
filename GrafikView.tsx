@@ -5,6 +5,7 @@ import { PdfIcon, CsvIcon, WarningIcon } from './Icons';
 import { supabase } from './supabaseClient';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { parseAssignedVenues, isVenueRestricted as checkVenueRestricted, filterAccessibleVenues } from './venueAccess';
 
 type ChartData = Record<OptionStatus, number>;
 
@@ -116,7 +117,8 @@ interface GrafikViewProps {
 
 const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
     const { venues: VENUES } = useVenues();
-    const [selectedVenue, setSelectedVenue] = useState<string>(assignedVenue || VENUES[0]?.name || '');
+    const assignedVenueList = useMemo(() => parseAssignedVenues(assignedVenue), [assignedVenue]);
+    const [selectedVenue, setSelectedVenue] = useState<string>(assignedVenueList[0] || VENUES[0]?.name || '');
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
     const [allReports, setAllReports] = useState<LaporanDatabaseEntry[]>([]);
@@ -125,7 +127,7 @@ const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
     const [error, setError] = useState<string | null>(null);
     const [tooltip, setTooltip] = useState<{ x: number, y: number, content: React.ReactNode } | null>(null);
     
-    const isVenueRestricted = userRole === 'User' && !!assignedVenue;
+    const isRestricted = checkVenueRestricted(userRole, assignedVenue);
 
     useEffect(() => {
         const fetchChartData = async () => {
@@ -134,8 +136,8 @@ const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
             
             try {
                 let reportsQuery = supabase.from('reports').select('*');
-                if (isVenueRestricted) {
-                    reportsQuery = reportsQuery.eq('venueName', assignedVenue);
+                if (isRestricted) {
+                    reportsQuery = reportsQuery.in('venueName', assignedVenueList);
                 }
 
                 const [reportsRes, marketingRes] = await Promise.all([
@@ -163,7 +165,7 @@ const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
             }
         };
         fetchChartData();
-    }, [userRole, assignedVenue, isVenueRestricted]);
+    }, [userRole, assignedVenue, isRestricted, assignedVenueList]);
 
     const filteredReports = useMemo(() => {
         if (isLoading) return [];
@@ -182,8 +184,8 @@ const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
     }, [startDate, endDate, allReports, isLoading]);
 
     const displayedVenues = useMemo(() => {
-        return isVenueRestricted ? VENUES.filter(v => v.name === assignedVenue) : VENUES;
-    }, [isVenueRestricted, assignedVenue]);
+        return filterAccessibleVenues(userRole, assignedVenue, VENUES);
+    }, [userRole, assignedVenue, VENUES]);
 
     const summaryData = useMemo(() => {
         return displayedVenues.map(venue => {
@@ -370,7 +372,7 @@ const GrafikView: React.FC<GrafikViewProps> = ({ userRole, assignedVenue }) => {
                                 value={selectedVenue}
                                 onChange={(e) => setSelectedVenue(e.target.value)}
                                 className="form-select w-full p-2.5"
-                                disabled={isVenueRestricted}
+                                disabled={isRestricted && assignedVenueList.length <= 1}
                             >
                                 {displayedVenues.map(venue => (
                                     <option key={venue.name} value={venue.name}>{venue.name}</option>
