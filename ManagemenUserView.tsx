@@ -46,25 +46,44 @@ const ManagemenUserView: React.FC<{ userRole: UserRole }> = ({ userRole }) => {
     const fetchUsers = async () => {
         setIsLoading(true);
         try {
-            const { data, error: functionError } = await supabase.functions.invoke('list-users');
+            // Base list: read every row from `profiles` so ALL registered users show,
+            // regardless of the list-users edge function's pagination/limit.
+            const { data: profiles, error: profilesError } = await supabase
+                .from('profiles')
+                .select('id, full_name, avatar_url, role, assigned_venue');
 
-            if (functionError) {
-                throw new Error(functionError.message || 'Fungsi mengembalikan payload error.');
-            }
-            
-            if (!data || !Array.isArray(data.users)) {
-                throw new Error("Format respons tidak valid dari Edge Function. Seharusnya objek dengan array 'users'.");
+            if (profilesError) {
+                throw new Error(profilesError.message || 'Gagal membaca tabel profiles.');
             }
 
-            const mappedUsers = data.users.map((user: any) => ({
-                id: user.id,
-                name: user.user_metadata?.full_name || 'No Name Provided',
-                email: user.email,
-                role: user.user_metadata?.role || 'User',
-                last_sign_in_at: user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString('id-ID') : 'Never',
-                avatar_url: user.user_metadata?.avatar_url || `https://i.pravatar.cc/150?u=${user.email}`,
-                assigned_venue: user.assigned_venue || null,
-            }));
+            // Enrichment: list-users (admin) supplies email + last sign-in. Best-effort —
+            // if it fails we still render everyone from profiles (without email).
+            const authById = new Map<string, any>();
+            try {
+                const { data, error: functionError } = await supabase.functions.invoke('list-users');
+                if (!functionError && data && Array.isArray(data.users)) {
+                    for (const u of data.users) authById.set(u.id, u);
+                }
+            } catch (enrichErr) {
+                console.warn('list-users enrichment failed, showing profiles only:', enrichErr);
+            }
+
+            const mappedUsers = (profiles || []).map((p: any) => {
+                const auth = authById.get(p.id);
+                return {
+                    id: p.id,
+                    name: p.full_name || auth?.user_metadata?.full_name || 'No Name Provided',
+                    email: auth?.email || '—',
+                    role: (p.role || auth?.user_metadata?.role || 'User') as UserRole,
+                    last_sign_in_at: auth?.last_sign_in_at
+                        ? new Date(auth.last_sign_in_at).toLocaleString('id-ID')
+                        : 'Never',
+                    avatar_url: p.avatar_url
+                        || auth?.user_metadata?.avatar_url
+                        || `https://i.pravatar.cc/150?u=${p.id}`,
+                    assigned_venue: p.assigned_venue || null,
+                };
+            });
             setUsers(mappedUsers);
 
         } catch (error) {
